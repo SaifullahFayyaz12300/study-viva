@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3.0 — progress tracker
+
+- `study_viva.py progress notes.md --known "..." --weak "..."`
+  reports known, weak and not-yet-tested parts in source order and
+  names the next part: first weak, else first untested, else an
+  honest "every part known". Titles match ignoring case and extra
+  spaces, the newest mark for a part wins, and a mark matching no
+  topic is named instead of dropped.
+- Marks persist between sittings: `--save-marks marks.json` writes
+  them, `--marks marks.json` loads them. A plain-text file with
+  `weak: Title` lines works too. `--json` prints the report.
+- SKILL.md: keep the known/weak list between sittings, start at the
+  first weak part. Example: examples/progress-tracker.md. Tests: 29.
+
 ## 0.2.0 — mock viva question deck
 
 - `study_viva.py questions notes.md` makes three examiner questions

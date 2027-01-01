@@ -88,6 +88,18 @@ When the student shares an exam pattern (marks, sections, syllabus):
 - Practise writing, not only reading, for any section that is
   writing. Reading a format is not being able to produce it.
 
+## Keeping track between sittings
+
+After each part, the student either said it cleanly (known) or
+could not (weak). Keep that list and say it back at the end of the
+sitting: known, weak, not tested yet. Next sitting starts at the
+first weak part, never at page one. A part marked weak twice needs
+a different explanation, not the same one louder. When every part
+is known, run one shuffled mock viva and stop; more reading after
+that adds no marks. The helper keeps the marks in a file:
+`study_viva.py progress notes.md --weak "..." --save-marks marks.json`,
+then `--marks marks.json` next time.
+
 ## One-page revision
 
 When asked, or at the end of a topic, make a one-page revision sheet:

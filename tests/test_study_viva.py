@@ -175,3 +175,86 @@ class TestQuestions(unittest.TestCase):
             sys.stdin, sys.stdout = old_stdin, old_stdout
         self.assertEqual(rc, 0)
         self.assertIn("Mock viva questions", out)
+
+
+class TestProgress(unittest.TestCase):
+    def setUp(self):
+        self.topics = sv.parse_notes(NOTES)
+
+    def test_weak_first_and_next_part(self):
+        report = sv.progress_report(
+            self.topics,
+            [("Joint probability", "known"),
+             ("Marginal probability", "weak")])
+        self.assertEqual(report["known"], ["Joint probability"])
+        self.assertEqual(report["weak"], ["Marginal probability"])
+        self.assertEqual(report["next_part"], "Marginal probability")
+        self.assertFalse(report["ready"])
+
+    def test_matching_ignores_case_and_spaces(self):
+        report = sv.progress_report(
+            self.topics, [("  joint   PROBABILITY ", "known")])
+        self.assertEqual(report["known"], ["Joint probability"])
+        self.assertEqual(report["unmatched"], [])
+
+    def test_unmatched_marks_are_named_not_dropped(self):
+        report = sv.progress_report(
+            self.topics, [("Bayes theorem", "weak")])
+        self.assertEqual(report["unmatched"], ["Bayes theorem"])
+        self.assertIn("matched no topic",
+                      sv.render_progress(self.topics,
+                                         [("Bayes theorem", "weak")]))
+
+    def test_latest_mark_wins(self):
+        report = sv.progress_report(
+            self.topics,
+            [("Joint probability", "weak"),
+             ("Joint probability", "known")])
+        self.assertEqual(report["known"], ["Joint probability"])
+        self.assertEqual(report["weak"], [])
+
+    def test_all_known_is_ready(self):
+        marks = [(t.title, "known") for t in self.topics]
+        report = sv.progress_report(self.topics, marks)
+        self.assertTrue(report["ready"])
+        self.assertIsNone(report["next_part"])
+        self.assertIn("Every part known",
+                      sv.render_progress(self.topics, marks))
+
+    def test_marks_file_round_trip(self):
+        import tempfile
+        marks = [("Joint probability", "known"),
+                 ("Marginal probability", "weak")]
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "marks.json")
+            sv.save_marks(path, self.topics, marks)
+            loaded = sv.marks_from_file(path)
+        report = sv.progress_report(self.topics, loaded)
+        self.assertEqual(report["known"], ["Joint probability"])
+        self.assertEqual(report["weak"], ["Marginal probability"])
+
+    def test_marks_plain_lines_file(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "marks.txt")
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write("weak: Joint probability\n"
+                             "known: Marginal probability\n")
+            loaded = sv.marks_from_file(path)
+        self.assertEqual(loaded, [("Joint probability", "weak"),
+                                  ("Marginal probability", "known")])
+
+    def test_cli_progress_json(self):
+        import io
+        import json
+        old_stdin, old_stdout = sys.stdin, sys.stdout
+        try:
+            sys.stdin = io.StringIO(NOTES)
+            sys.stdout = io.StringIO()
+            rc = sv.main(["progress", "-", "--json",
+                          "--weak", "Joint probability"])
+            data = json.loads(sys.stdout.getvalue())
+        finally:
+            sys.stdin, sys.stdout = old_stdin, old_stdout
+        self.assertEqual(rc, 0)
+        self.assertEqual(data["next_part"], "Joint probability")

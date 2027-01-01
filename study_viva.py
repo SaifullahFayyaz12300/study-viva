@@ -14,7 +14,7 @@ import re
 import sys
 from dataclasses import dataclass, field
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
 NUMBERED_RE = re.compile(r"^(\d+(?:\.\d+)*)[.)]?\s+([A-Z][^\n]{2,80})$")
@@ -195,12 +195,129 @@ def render_questions(topics, shuffle=False, seed=1):
     return "\n".join(lines) + "\n"
 
 
+
+STATUSES = ("known", "weak", "untested")
+
+
+def apply_marks(topics, marks):
+    """Match student marks to topics.
+
+    marks is a list of (title, status) pairs, status "known" or
+    "weak". Matching ignores case and extra spaces, because a student
+    typing a title from memory should not need it letter-perfect.
+    A later mark for the same topic replaces the earlier one: the
+    newest sitting is the truth. Titles that match no topic are
+    returned separately, never silently dropped.
+    """
+    by_key = {}
+    for topic in topics:
+        by_key.setdefault(" ".join(topic.title.lower().split()), topic)
+    status = {topic.title: "untested" for topic in topics}
+    unmatched = []
+    for title, mark in marks:
+        key = " ".join(str(title).lower().split())
+        topic = by_key.get(key)
+        if topic is None:
+            unmatched.append(title)
+        elif mark in ("known", "weak"):
+            status[topic.title] = mark
+    return status, unmatched
+
+
+def progress_report(topics, marks):
+    """Where the student stands, and what to study next.
+
+    Weak parts come first in source order: they are tomorrow's first
+    part, not page one again. Untested parts follow, because "not
+    asked yet" is not "known". The next part is the first weak one,
+    else the first untested one, else nothing - the honest finish.
+    """
+    status, unmatched = apply_marks(topics, marks)
+    known = [t.title for t in topics if status[t.title] == "known"]
+    weak = [t.title for t in topics if status[t.title] == "weak"]
+    untested = [t.title for t in topics if status[t.title] == "untested"]
+    next_part = (weak or untested or [None])[0]
+    return {
+        "total": len(topics),
+        "known": known,
+        "weak": weak,
+        "untested": untested,
+        "unmatched": unmatched,
+        "next_part": next_part,
+        "ready": bool(topics) and not weak and not untested,
+    }
+
+
+def render_progress(topics, marks):
+    report = progress_report(topics, marks)
+    lines = ["# Progress", ""]
+    if not topics:
+        lines.append("No topics found in the notes.")
+        return "\n".join(lines) + "\n"
+    lines.append("%d of %d parts known, %d weak, %d not tested yet."
+                 % (len(report["known"]), report["total"],
+                    len(report["weak"]), len(report["untested"])))
+    for title, key in (("Weak - study these first", "weak"),
+                       ("Not tested yet", "untested"),
+                       ("Known - say it without looking", "known")):
+        lines += ["", "## " + title, ""]
+        if report[key]:
+            lines += ["- " + name for name in report[key]]
+        else:
+            lines.append("- none")
+    if report["unmatched"]:
+        lines += ["", "## Marks that matched no topic", "",
+                  "Check the spelling against the outline:"]
+        lines += ["- " + str(name) for name in report["unmatched"]]
+    lines.append("")
+    if report["ready"]:
+        lines.append("Every part known. Do one shuffled mock viva, "
+                     "then stop - more reading will not add marks.")
+    else:
+        lines.append("Next part: %s. Go back to that part, not to "
+                     "page one." % report["next_part"])
+    return "\n".join(lines) + "\n"
+
+
+def marks_from_file(path):
+    """Read saved marks: JSON object of title to status, or lines
+    like "weak: Bayes theorem" / "known: Joint probability"."""
+    with open(path, encoding="utf-8") as handle:
+        text = handle.read().strip()
+    if not text:
+        return []
+    if text.startswith("{"):
+        data = json.loads(text)
+        return [(title, str(status).lower())
+                for title, status in data.items()]
+    marks = []
+    for line in text.splitlines():
+        match = re.match(r"\s*(known|weak)\s*[:=-]\s*(.+?)\s*$",
+                         line, re.IGNORECASE)
+        if match:
+            marks.append((match.group(2), match.group(1).lower()))
+    return marks
+
+
+def save_marks(path, topics, marks):
+    """Save the current known/weak marks as JSON for the next sitting."""
+    status, _ = apply_marks(topics, marks)
+    kept = {title: mark for title, mark in status.items()
+            if mark in ("known", "weak")}
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump(kept, handle, indent=2, ensure_ascii=False)
+        handle.write("\n")
+    return kept
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(
         prog="study-viva",
         description="Split notes into topics, a session plan, or a "
                     "one-page revision skeleton. Offline, no keys.")
-    parser.add_argument("command", choices=["outline", "plan", "revision", "questions"],
+    parser.add_argument("command",
+                        choices=["outline", "plan", "revision",
+                                 "questions", "progress"],
                         help="what to make from the notes")
     parser.add_argument("file", nargs="?", default="-",
                         help="notes file (Markdown or text), - for stdin")
@@ -210,8 +327,18 @@ def main(argv=None):
                         help="mix topic order in the question deck")
     parser.add_argument("--seed", type=int, default=1,
                         help="shuffle seed, so one deck can be repeated")
+    parser.add_argument("--weak", action="append", default=[],
+                        metavar="TITLE",
+                        help="progress: a part the student could not say")
+    parser.add_argument("--known", action="append", default=[],
+                        metavar="TITLE",
+                        help="progress: a part the student said cleanly")
+    parser.add_argument("--marks", metavar="FILE",
+                        help="progress: saved marks file to load first")
+    parser.add_argument("--save-marks", metavar="FILE",
+                        help="progress: save marks to this file")
     parser.add_argument("--json", action="store_true",
-                        help="print topics as JSON instead")
+                        help="print topics (or progress) as JSON instead")
     parser.add_argument("--version", action="version",
                         version="study-viva %s" % __version__)
     args = parser.parse_args(argv)
@@ -223,6 +350,17 @@ def main(argv=None):
             text = handle.read()
 
     topics = parse_notes(text)
+    if args.command == "progress":
+        marks = marks_from_file(args.marks) if args.marks else []
+        marks += [(title, "known") for title in args.known]
+        marks += [(title, "weak") for title in args.weak]
+        if args.save_marks:
+            save_marks(args.save_marks, topics, marks)
+        if args.json:
+            print(json.dumps(progress_report(topics, marks), indent=2))
+        else:
+            print(render_progress(topics, marks), end="")
+        return 0
     if args.json:
         print(json.dumps(
             [{"title": t.title, "level": t.level, "words": t.words,
