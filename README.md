@@ -26,6 +26,9 @@ time, in the order your notes give.
   followed up, ending with the list you could not say
 - Exam format help: where the marks are, each answer format shown
   once, then you write one and get it corrected
+- Mock viva deck: three examiner questions per topic (what it is,
+  an example, what it is confused with), check lines kept at the end
+  so you answer out loud before looking; shuffled order on request
 - One-page revision sheet at the end of a topic
 
 No model training, no API key, no network. The skill is rules and
@@ -43,6 +46,7 @@ Paste `SKILL.md` into any AI chat, then give it your notes and say
 python3 study_viva.py outline notes.md
 python3 study_viva.py plan notes.md
 python3 study_viva.py revision notes.md
+python3 study_viva.py questions notes.md --shuffle
 ```
 
 Examples: [examples/](examples/) · MIT licence

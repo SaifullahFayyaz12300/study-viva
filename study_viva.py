@@ -9,11 +9,12 @@ one-page revision skeleton you fill in with your own words.
 
 import argparse
 import json
+import random
 import re
 import sys
 from dataclasses import dataclass, field
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
 NUMBERED_RE = re.compile(r"^(\d+(?:\.\d+)*)[.)]?\s+([A-Z][^\n]{2,80})$")
@@ -137,17 +138,78 @@ def render_plan(topics):
     return "\n".join(lines) + "\n"
 
 
+def viva_questions(topic):
+    """Three examiner-style questions for one topic.
+
+    What it is, an example of it, and what it is not. The third one is
+    where viva marks are lost: students who can define a term but
+    cannot separate it from its neighbour get followed up until they
+    fold. Practise that separation before the examiner does it.
+    """
+    return [
+        "What is %s? Say it in your own words, no reading."
+        % topic.title,
+        "Give one example of %s, and say where it is used."
+        % topic.title,
+        "What is %s often confused with, and what is the difference?"
+        % topic.title,
+    ]
+
+
+def render_questions(topics, shuffle=False, seed=1):
+    """A mock-viva question deck from the notes.
+
+    Questions first, answers nowhere near them: the check lines sit in
+    their own section at the end, so the student must say each answer
+    out loud before looking. With shuffle on, topics come in a mixed
+    order the way an examiner jumps around; the seed keeps one deck
+    repeatable so a second run can be compared with the first.
+    """
+    lines = ["# Mock viva questions", ""]
+    if not topics:
+        lines.append("No topics found. Add headings (# Topic) or numbered")
+        lines.append("section lines (1 Topic, 1.1 Subtopic) to your notes.")
+        return "\n".join(lines) + "\n"
+    deck = list(topics)
+    if shuffle:
+        random.Random(seed).shuffle(deck)
+    lines.append("Answer out loud, one question at a time. Do not look")
+    lines.append("at the check lines until you have said your answer.")
+    lines.append("")
+    number = 0
+    for topic in deck:
+        for question in viva_questions(topic):
+            number += 1
+            lines.append("%d. %s" % (number, question))
+        lines.append("")
+    lines.append("## Check lines - look only after answering")
+    lines.append("")
+    for topic in deck:
+        if topic.key_line:
+            lines.append("- %s: %s" % (topic.title, topic.key_line))
+        else:
+            lines.append("- %s: (no key line in your notes - add one)"
+                         % topic.title)
+    lines += ["", "Any question you could not answer is tomorrow's",
+              "first part. Go back to that part, not to page one."]
+    return "\n".join(lines) + "\n"
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(
         prog="study-viva",
         description="Split notes into topics, a session plan, or a "
                     "one-page revision skeleton. Offline, no keys.")
-    parser.add_argument("command", choices=["outline", "plan", "revision"],
+    parser.add_argument("command", choices=["outline", "plan", "revision", "questions"],
                         help="what to make from the notes")
     parser.add_argument("file", nargs="?", default="-",
                         help="notes file (Markdown or text), - for stdin")
     parser.add_argument("--title", default="One-page revision",
                         help="title for the revision sheet")
+    parser.add_argument("--shuffle", action="store_true",
+                        help="mix topic order in the question deck")
+    parser.add_argument("--seed", type=int, default=1,
+                        help="shuffle seed, so one deck can be repeated")
     parser.add_argument("--json", action="store_true",
                         help="print topics as JSON instead")
     parser.add_argument("--version", action="version",
@@ -169,6 +231,9 @@ def main(argv=None):
         print(render_outline(topics), end="")
     elif args.command == "plan":
         print(render_plan(topics), end="")
+    elif args.command == "questions":
+        print(render_questions(topics, shuffle=args.shuffle,
+                               seed=args.seed), end="")
     else:
         print(render_revision(topics, title=args.title), end="")
     return 0

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.0 — mock viva question deck
+
+- `study_viva.py questions notes.md` makes three examiner questions
+  per topic: what it is in your own words, one example and where it
+  is used, and what it is often confused with and the difference.
+  Check lines sit in their own section at the end, so you answer out
+  loud before looking. `--shuffle --seed N` mixes topic order the
+  way an examiner jumps around, repeatably.
+- SKILL.md: the same three-question rule for mock vivas in chat.
+- Example: examples/mock-viva-questions.md. Tests: 21.
+
 ## 0.1.0 — 2027-01-01
 
 First proof version.

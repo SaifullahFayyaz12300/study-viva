@@ -139,3 +139,39 @@ class TestCli(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestQuestions(unittest.TestCase):
+    def setUp(self):
+        self.topics = sv.parse_notes(NOTES)
+
+    def test_three_questions_per_topic(self):
+        for topic in self.topics:
+            self.assertEqual(len(sv.viva_questions(topic)), 3)
+
+    def test_deck_questions_before_check_lines(self):
+        out = sv.render_questions(self.topics)
+        self.assertLess(out.index("1. What is"),
+                        out.index("Check lines"))
+        self.assertIn("often confused with", out)
+
+    def test_shuffle_is_repeatable_with_seed(self):
+        first = sv.render_questions(self.topics, shuffle=True, seed=7)
+        second = sv.render_questions(self.topics, shuffle=True, seed=7)
+        self.assertEqual(first, second)
+
+    def test_questions_empty_is_honest(self):
+        self.assertIn("No topics found", sv.render_questions([]))
+
+    def test_cli_questions(self):
+        import io
+        old_stdin, old_stdout = sys.stdin, sys.stdout
+        try:
+            sys.stdin = io.StringIO(NOTES)
+            sys.stdout = io.StringIO()
+            rc = sv.main(["questions", "-", "--shuffle", "--seed", "3"])
+            out = sys.stdout.getvalue()
+        finally:
+            sys.stdin, sys.stdout = old_stdin, old_stdout
+        self.assertEqual(rc, 0)
+        self.assertIn("Mock viva questions", out)

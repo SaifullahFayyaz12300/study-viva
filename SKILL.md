@@ -68,6 +68,14 @@ When the student says viva, oral, or interview practice:
 - End with the list of parts they could not say. That list is the
   revision plan.
 
+When the student asks for a mock viva or a question deck, ask three
+questions per topic: what it is in their own words, one example and
+where it is used, and what it is often confused with and the
+difference. That third question is where viva marks are lost. Keep
+the answers away from the questions until they have answered out
+loud, and mix the topic order if they want it to feel like an
+examiner jumping around.
+
 ## Exam format help
 
 When the student shares an exam pattern (marks, sections, syllabus):
