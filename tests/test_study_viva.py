@@ -1,0 +1,141 @@
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+import study_viva as sv
+
+NOTES = """# Uncertainty
+
+We rarely know everything. Agents must act anyway.
+
+## Sources of uncertainty
+
+Incomplete knowledge is one source. Noise is another.
+
+## Probability basics
+
+2.1 Joint probability
+Both things together.
+2.2 Marginal probability
+One thing alone.
+"""
+
+NUMBERED = """1 Introduction
+First part body.
+1.1 Background
+Some background text here.
+2 Methods
+Method body text.
+"""
+
+
+class TestParse(unittest.TestCase):
+    def test_headings_in_source_order(self):
+        topics = sv.parse_notes(NOTES)
+        titles = [t.title for t in topics]
+        self.assertEqual(titles[:3], ["Uncertainty",
+                                      "Sources of uncertainty",
+                                      "Probability basics"])
+
+    def test_numbered_subtopics_found(self):
+        titles = [t.title for t in sv.parse_notes(NOTES)]
+        self.assertIn("Joint probability", titles)
+        self.assertIn("Marginal probability", titles)
+
+    def test_levels(self):
+        topics = sv.parse_notes(NUMBERED)
+        self.assertEqual([(t.title, t.level) for t in topics],
+                         [("Introduction", 1), ("Background", 2),
+                          ("Methods", 1)])
+
+    def test_body_belongs_to_topic_above(self):
+        topics = sv.parse_notes(NOTES)
+        self.assertIn("Incomplete knowledge", " ".join(topics[1].body))
+
+    def test_empty_notes(self):
+        self.assertEqual(sv.parse_notes(""), [])
+        self.assertEqual(sv.parse_notes("\n\n  \n"), [])
+
+    def test_leading_text_becomes_introduction(self):
+        topics = sv.parse_notes("Some opening text.\n\n# First topic\nBody.")
+        self.assertEqual(topics[0].title, "Introduction")
+        self.assertEqual(topics[1].title, "First topic")
+
+    def test_key_line_is_first_sentence(self):
+        topics = sv.parse_notes("# Topic\nFirst sentence here. Second one.")
+        self.assertEqual(topics[0].key_line, "First sentence here.")
+
+    def test_main_topics(self):
+        topics = sv.parse_notes(NUMBERED)
+        self.assertEqual([t.title for t in sv.main_topics(topics)],
+                         ["Introduction", "Methods"])
+
+
+class TestRender(unittest.TestCase):
+    def setUp(self):
+        self.topics = sv.parse_notes(NOTES)
+
+    def test_outline_lists_all_topics_numbered(self):
+        out = sv.render_outline(self.topics)
+        self.assertIn("1. Uncertainty", out)
+        self.assertIn("Joint probability", out)
+        self.assertIn("taught in this order", out)
+
+    def test_outline_empty_is_honest(self):
+        self.assertIn("No topics found", sv.render_outline([]))
+
+    def test_plan_has_check_and_wait(self):
+        out = sv.render_plan(self.topics)
+        self.assertIn("Part 1: Uncertainty", out)
+        self.assertIn("Check:", out)
+        self.assertIn("only", out)
+        self.assertIn("when the student says next", out)
+
+    def test_revision_skeleton(self):
+        out = sv.render_revision(self.topics, title="My revision")
+        self.assertIn("# My revision", out)
+        self.assertIn("Say it in your words:", out)
+        self.assertIn("not\nlearned yet", out)
+
+    def test_revision_keeps_subtopics(self):
+        out = sv.render_revision(self.topics)
+        self.assertIn("Joint probability", out)
+
+    def test_check_question_names_topic(self):
+        topic = sv.Topic(title="Bayes theorem", level=1)
+        self.assertIn("Bayes theorem", sv.check_question(topic))
+
+
+class TestCli(unittest.TestCase):
+    def test_main_outline_from_stdin(self):
+        import io
+        old_stdin, old_stdout = sys.stdin, sys.stdout
+        try:
+            sys.stdin = io.StringIO(NOTES)
+            sys.stdout = io.StringIO()
+            rc = sv.main(["outline", "-"])
+            out = sys.stdout.getvalue()
+        finally:
+            sys.stdin, sys.stdout = old_stdin, old_stdout
+        self.assertEqual(rc, 0)
+        self.assertIn("Topic outline", out)
+
+    def test_main_json(self):
+        import io
+        import json
+        old_stdin, old_stdout = sys.stdin, sys.stdout
+        try:
+            sys.stdin = io.StringIO(NUMBERED)
+            sys.stdout = io.StringIO()
+            sv.main(["outline", "-", "--json"])
+            data = json.loads(sys.stdout.getvalue())
+        finally:
+            sys.stdin, sys.stdout = old_stdin, old_stdout
+        self.assertEqual([d["title"] for d in data],
+                         ["Introduction", "Background", "Methods"])
+
+
+if __name__ == "__main__":
+    unittest.main()
