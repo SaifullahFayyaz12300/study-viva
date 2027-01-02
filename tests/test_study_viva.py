@@ -507,3 +507,84 @@ class TestMarksPlan(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertEqual(data["minutes_per_mark"], 3.3)
         self.assertEqual(rc_bad, 2)
+
+
+DIAGRAM_NOTES = """# Network design
+
+The network architecture has three layers. First the core, then
+distribution, finally access.
+
+## Packet flow
+
+The process is: **sender** -> **router** -> **receiver**.
+First the sender builds the packet, then the router forwards it.
+
+## Definitions
+
+A subnet is a smaller part of a network. It has its own range.
+"""
+
+
+class TestDiagramDrill(unittest.TestCase):
+    def setUp(self):
+        self.topics = sv.parse_notes(DIAGRAM_NOTES)
+
+    def test_diagram_parts_found_definitions_not_drilled(self):
+        result = sv.diagram_drill(self.topics)
+        titles = [d["title"] for d in result["drills"]]
+        self.assertIn("Packet flow", titles)
+        self.assertIn("Network design", titles)
+        self.assertIn("Definitions", result["no_diagram"])
+
+    def test_labels_come_from_notes_only(self):
+        result = sv.diagram_drill(self.topics)
+        flow = [d for d in result["drills"]
+                if d["title"] == "Packet flow"][0]
+        for label in ("sender", "router", "receiver"):
+            self.assertIn(label, flow["labels"])
+        self.assertTrue(flow["flow_steps"])
+
+    def test_weak_diagram_first(self):
+        marks = [("Packet flow", "known"),
+                 ("Network design", "weak")]
+        result = sv.diagram_drill(self.topics, marks)
+        self.assertEqual(result["drills"][0]["title"],
+                         "Network design")
+        self.assertEqual(result["drills"][0]["status"], "weak")
+
+    def test_limit_and_total(self):
+        result = sv.diagram_drill(self.topics, limit=1)
+        self.assertEqual(result["shown"], 1)
+        self.assertEqual(result["total_diagrams"], 2)
+        self.assertIn("--limit 0", sv.render_diagram(self.topics,
+                                                     limit=1))
+
+    def test_no_diagram_notes_say_so(self):
+        topics = sv.parse_notes("# Bayes\n\nPrior is belief before "
+                                "evidence. Posterior is after.\n")
+        result = sv.diagram_drill(topics)
+        self.assertEqual(result["drills"], [])
+        self.assertIn("No diagram-like parts",
+                      sv.render_diagram(topics))
+
+    def test_render_checks_after_drawing(self):
+        text = sv.render_diagram(self.topics)
+        self.assertIn("draw it from memory", text)
+        self.assertLess(text.index("Draw the boxes"),
+                        text.index("Check lines"))
+        self.assertIn("Labels your notes give", text)
+
+    def test_cli_diagram_json(self):
+        import io
+        import json
+        old_stdin, old_stdout = sys.stdin, sys.stdout
+        try:
+            sys.stdin = io.StringIO(DIAGRAM_NOTES)
+            sys.stdout = io.StringIO()
+            rc = sv.main(["diagram", "-", "--json",
+                          "--weak", "Packet flow"])
+            data = json.loads(sys.stdout.getvalue())
+        finally:
+            sys.stdin, sys.stdout = old_stdin, old_stdout
+        self.assertEqual(rc, 0)
+        self.assertEqual(data["drills"][0]["title"], "Packet flow")

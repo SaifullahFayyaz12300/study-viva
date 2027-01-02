@@ -45,6 +45,12 @@ time, in the order your notes give.
   checking, how long an answer of each size should be in minutes
   and words, and how one practice sitting splits across your parts
   - weak and bigger parts get more, known parts a light touch
+- Diagram drill: finds the parts that are diagrams in words - a
+  flow, a cycle, layers, an arrow chain - and makes you draw them
+  from memory, label every box and arrow, and say the flow in one
+  breath. Weak diagram parts first, check lines (the labels your
+  own notes give) kept at the end, and parts with no diagram in
+  them are named, not drilled
 - One-page revision sheet at the end of a topic
 
 No model training, no API key, no network. The skill is rules and
@@ -67,6 +73,7 @@ python3 study_viva.py progress notes.md --weak "Bayes theorem" --save-marks mark
 python3 study_viva.py schedule notes.md --exam 2027-01-20 --marks marks.json
 python3 study_viva.py pairs notes.md --marks marks.json
 python3 study_viva.py marks notes.md --total-marks 50 --minutes 180 --marks marks.json
+python3 study_viva.py diagram notes.md --marks marks.json
 ```
 
 Examples: [examples/](examples/) · MIT licence

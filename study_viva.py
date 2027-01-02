@@ -15,7 +15,7 @@ import re
 import sys
 from dataclasses import dataclass, field
 
-__version__ = "0.6.0"
+__version__ = "0.7.0"
 
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
 NUMBERED_RE = re.compile(r"^(\d+(?:\.\d+)*)[.)]?\s+([A-Z][^\n]{2,80})$")
@@ -680,6 +680,180 @@ def render_marks(topics, marks=(), **options):
     return "\n".join(lines) + "\n"
 
 
+# --- Diagram-description drill ---------------------------------------
+# Examiners love a diagram question because it cannot be faked by
+# rereading: draw it, label it, say which way the arrows go. This
+# drill finds the parts of the notes that are diagrams in words -
+# a flow, a cycle, a network, layers, stages - and turns each into
+# draw-from-memory practice. Labels come only from the notes
+# themselves (bold terms, arrow chains, list items); if the notes
+# name no labels, the drill says so instead of inventing boxes.
+STRONG_DIAGRAM_SIGNALS = (
+    "diagram", "flowchart", "flow", "cycle", "pipeline",
+    "architecture", "topology", "layers", "layer", "hierarchy",
+    "protocol stack",
+)
+# Weaker words only count with labels or ordered steps beside them:
+# a definition that merely mentions a network is not a diagram.
+WEAK_DIAGRAM_SIGNALS = (
+    "process", "stages", "stage", "steps", "structure",
+    "components",
+)
+DIAGRAM_SIGNALS = STRONG_DIAGRAM_SIGNALS + WEAK_DIAGRAM_SIGNALS
+FLOW_WORDS = ("first", "then", "next", "after", "before", "finally",
+              "lastly", "followed by")
+
+
+def _diagram_labels(topic):
+    """Box labels the notes themselves give, in notes order."""
+    labels = []
+
+    def add(label):
+        label = str(label).replace("**", "").replace("`", "")
+        label = " ".join(label.strip(" .,:;*-").split())
+        if (2 <= len(label) <= 45 and label.lower()
+                not in [item.lower() for item in labels]):
+            labels.append(label)
+
+    for line in topic.body:
+        for bold in re.findall(r"\*\*([^*]+)\*\*|`([^`]+)`", line):
+            add(bold[0] or bold[1])
+        if "->" in line or "\u2192" in line:
+            chain = line.replace("\u2192", "->")
+            for part in chain.split("->"):
+                # "The process is: sender" - the label is after
+                # the colon, the words before it are the sentence.
+                part = part.rsplit(":", 1)[-1]
+                add(re.sub(r"^[-*\d.)\s]+", "", part))
+        item = re.match(r"\s*[-*]\s+([^:]{2,45})(?::|$)", line)
+        if item and len(item.group(1).split()) <= 5:
+            add(item.group(1))
+    return labels[:10]
+
+
+def _flow_steps(topic):
+    """Lines that say what happens in order, from the notes."""
+    steps = []
+    for line in topic.body:
+        low = line.lower()
+        if "->" in line or "\u2192" in line or any(
+                re.search(r"\b%s\b" % word, low)
+                for word in FLOW_WORDS):
+            text = " ".join(line.strip(" -*").split())[:160]
+            if text and text not in steps:
+                steps.append(text)
+    return steps[:5]
+
+
+def diagram_drill(topics, marks=(), limit=10):
+    """Draw-from-memory drills for the diagram-like parts, weak first.
+
+    A part earns a drill by naming a diagram signal (flow, cycle,
+    network, layers...) or by giving labels/an arrow chain. Weak
+    diagram parts come first, then untested, then known; inside a
+    status, the strongest signal first. Parts with no diagram in
+    them are named at the end, not drilled, because drawing a
+    definition wastes the sitting.
+    """
+    status, unmatched = apply_marks(topics, marks)
+    drills, no_diagram = [], []
+    for index, topic in enumerate(topics):
+        text = (topic.title + " " + " ".join(topic.body)).lower()
+        signals = [word for word in DIAGRAM_SIGNALS
+                   if re.search(r"\b%s\b" % re.escape(word), text)]
+        labels = _diagram_labels(topic)
+        steps = _flow_steps(topic)
+        strong = [word for word in signals
+                  if word in STRONG_DIAGRAM_SIGNALS]
+        if not strong and not labels and not (signals and steps):
+            no_diagram.append(topic.title)
+            continue
+        drills.append({
+            "title": topic.title,
+            "status": status[topic.title],
+            "signals": signals,
+            "labels": labels,
+            "flow_steps": steps,
+            "key_line": topic.key_line,
+            "tasks": [
+                "Draw the boxes from memory, in order, before "
+                "looking at the check lines.",
+                "Label every box and every arrow; an unlabelled "
+                "arrow is where viva marks go.",
+                "Say the flow in one breath, start to finish, "
+                "pointing at each box as you name it.",
+                "Say what breaks if one box is removed. That is "
+                "the examiner's follow-up.",
+            ],
+            "_order": ({"weak": 0, "untested": 1, "known": 2}
+                       [status[topic.title]],
+                       -len(signals), index),
+        })
+    drills.sort(key=lambda drill: drill["_order"])
+    total = len(drills)
+    if limit is not None and limit > 0:
+        drills = drills[:limit]
+    for drill in drills:
+        del drill["_order"]
+    return {"drills": drills, "total_diagrams": total,
+            "shown": len(drills), "no_diagram": no_diagram,
+            "unmatched": unmatched}
+
+
+def render_diagram(topics, marks=(), limit=10):
+    lines = ["# Diagram drill - draw it from memory", ""]
+    if not topics:
+        lines.append("No topics found in the notes.")
+        return "\n".join(lines) + "\n"
+    result = diagram_drill(topics, marks, limit=limit)
+    if not result["drills"]:
+        lines += ["No diagram-like parts in these notes: no flow,",
+                  "cycle, network, layers or arrow chain was named.",
+                  "Practise these parts as definitions instead, and",
+                  "add the diagram to your notes if the examiner",
+                  "expects one."]
+    else:
+        lines.append("Paper out, notes shut. Draw first, check after.")
+        lines.append("Weak diagram parts first.")
+        for number, drill in enumerate(result["drills"], 1):
+            lines += ["", "## %d. %s (%s)" % (number, drill["title"],
+                                              drill["status"])]
+            if drill["signals"]:
+                lines.append("Diagram signal in your notes: %s."
+                             % ", ".join(drill["signals"]))
+            lines += ["- " + task for task in drill["tasks"]]
+            if not drill["labels"]:
+                lines.append("- Your notes name no box labels for "
+                             "this part. Add them to the notes "
+                             "first; do not invent boxes in the "
+                             "exam hall.")
+        if result["total_diagrams"] > result["shown"]:
+            lines += ["", "Showing %d of %d diagram parts, weakest "
+                          "first. Use --limit 0 for all of them."
+                      % (result["shown"], result["total_diagrams"])]
+        lines += ["", "## Check lines - look only after drawing", ""]
+        for drill in result["drills"]:
+            lines.append("- %s" % drill["title"])
+            if drill["labels"]:
+                lines.append("  Labels your notes give: %s"
+                             % ", ".join(drill["labels"]))
+            for step in drill["flow_steps"]:
+                lines.append("  Flow: %s" % step)
+            if drill["key_line"]:
+                lines.append("  Key line: %s" % drill["key_line"])
+    if result["no_diagram"]:
+        lines += ["", "## No diagram in these parts (not drilled)", ""]
+        lines += ["- " + title for title in result["no_diagram"]]
+    if result["unmatched"]:
+        lines += ["", "## Marks that matched no topic", "",
+                  "Check the spelling against the outline:"]
+        lines += ["- " + str(name) for name in result["unmatched"]]
+    lines += ["", "If a box or an arrow will not come from memory,",
+              "that part goes back to weak. Drawing it once while",
+              "looking is not knowing it."]
+    return "\n".join(lines) + "\n"
+
+
 def _parse_date(text, label):
     try:
         return datetime.date.fromisoformat(text)
@@ -695,7 +869,7 @@ def main(argv=None):
     parser.add_argument("command",
                         choices=["outline", "plan", "revision",
                                  "questions", "progress", "schedule",
-                                 "pairs", "marks"],
+                                 "pairs", "marks", "diagram"],
                         help="what to make from the notes")
     parser.add_argument("file", nargs="?", default="-",
                         help="notes file (Markdown or text), - for stdin")
@@ -736,7 +910,7 @@ def main(argv=None):
                         help="marks: your writing speed, words per "
                              "minute")
     parser.add_argument("--limit", type=int, default=10, metavar="N",
-                        help="pairs: most pairs to show, weakest "
+                        help="pairs/diagram: most to show, weakest "
                              "first (0 means all)")
     parser.add_argument("--json", action="store_true",
                         help="print topics (or progress) as JSON instead")
@@ -751,7 +925,8 @@ def main(argv=None):
             text = handle.read()
 
     topics = parse_notes(text)
-    if args.command in ("progress", "schedule", "pairs", "marks"):
+    if args.command in ("progress", "schedule", "pairs", "marks",
+                        "diagram"):
         marks = marks_from_file(args.marks) if args.marks else []
         marks += [(title, "known") for title in args.known]
         marks += [(title, "weak") for title in args.weak]
@@ -788,6 +963,15 @@ def main(argv=None):
                 print(json.dumps(result, indent=2))
             else:
                 print(render_marks(topics, marks, **options), end="")
+            return 0
+        if args.command == "diagram":
+            if args.json:
+                print(json.dumps(
+                    diagram_drill(topics, marks, limit=args.limit),
+                    indent=2))
+            else:
+                print(render_diagram(topics, marks,
+                                     limit=args.limit), end="")
             return 0
         if args.command == "pairs":
             if args.json:

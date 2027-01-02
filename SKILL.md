@@ -130,6 +130,16 @@ The helper does this with
 Label every number an estimate; if the paper states its own split,
 the paper wins.
 
+When a part is a diagram in words - a flow, a cycle, layers, a
+network, an arrow chain - do not only explain it. Make the student
+draw it from memory, label every box and every arrow, say the flow
+in one breath pointing at each box, and say what breaks if one box
+is removed. That last question is the examiner's follow-up. Check
+against the labels the notes themselves give, after the drawing,
+never before. A box or arrow that will not come from memory sends
+that part back to weak. The helper finds these parts with
+`study_viva.py diagram notes.md --marks marks.json`, weak first.
+
 ## One-page revision
 
 When asked, or at the end of a topic, make a one-page revision sheet:

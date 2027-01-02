@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.7.0 — diagram drill
+
+- `study_viva.py diagram notes.md` finds the parts that are
+  diagrams in words - a flow, a cycle, layers, a topology, an
+  arrow chain - and turns each into draw-from-memory practice:
+  draw the boxes, label every box and arrow, say the flow in one
+  breath, say what breaks if one box is removed. Weak diagram
+  parts come first (marks from `--known`/`--weak` or `--marks`).
+- Check lines sit at the end, after the drawing: the box labels
+  and flow steps your own notes give (bold terms, arrow chains,
+  list items), nothing invented. A part whose notes name no
+  labels is told to add them, not to invent boxes in the exam
+  hall. Parts with no diagram in them are named, not drilled -
+  a definition that merely mentions a network is not a diagram.
+  `--limit N` caps the sheet, weakest first; `--json` prints it.
+- SKILL.md: diagram parts are drawn from memory, not reread.
+  Example: examples/diagram-drill.md. Tests: 58.
+
 ## 0.6.0 — marks and time planner
 
 - `study_viva.py marks notes.md --total-marks 50 --minutes 180`
