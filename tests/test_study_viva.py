@@ -438,3 +438,72 @@ class TestConfusionPairs(unittest.TestCase):
         self.assertEqual(data["total_pairs"], 3)
         self.assertEqual(data["pairs"][0]["first"],
                          "Marginal probability")
+
+
+class TestMarksPlan(unittest.TestCase):
+    def setUp(self):
+        self.topics = sv.parse_notes(PAIR_NOTES)
+
+    def test_minutes_per_mark_after_reserve(self):
+        plan = sv.marks_plan(self.topics, total_marks=50, minutes=180,
+                             reserve_minutes=15)
+        self.assertEqual(plan["usable_minutes"], 165)
+        self.assertEqual(plan["minutes_per_mark"], 3.3)
+        five = [s for s in plan["answer_sizes"] if s["marks"] == 5][0]
+        self.assertEqual(five["minutes"], 16.5)
+        self.assertEqual(five["words"], 248)
+
+    def test_answer_sizes_capped_at_total(self):
+        plan = sv.marks_plan(self.topics, total_marks=10, minutes=60)
+        self.assertEqual([s["marks"] for s in plan["answer_sizes"]],
+                         [2, 5, 10])
+
+    def test_practice_split_sums_exactly(self):
+        plan = sv.marks_plan(self.topics, practice_minutes=47)
+        self.assertEqual(
+            sum(r["practice_minutes"] for r in plan["topics"]), 47)
+
+    def test_weak_gets_more_than_known_same_size(self):
+        topics = sv.parse_notes(
+            "# Alpha part\n\nSame size body here.\n\n"
+            "# Beta part\n\nSame size body here.\n")
+        marks = [("Alpha part", "weak"), ("Beta part", "known")]
+        plan = sv.marks_plan(topics, marks, practice_minutes=60)
+        rows = {r["title"]: r["practice_minutes"]
+                for r in plan["topics"]}
+        self.assertGreater(rows["Alpha part"], rows["Beta part"])
+        self.assertEqual(plan["practice_first"][0], "Alpha part")
+
+    def test_bad_numbers_rejected(self):
+        for options in ({"total_marks": 0}, {"minutes": 0},
+                        {"minutes": 60, "reserve_minutes": 60},
+                        {"practice_minutes": 0},
+                        {"words_per_minute": 0}):
+            with self.assertRaises(ValueError):
+                sv.marks_plan(self.topics, **options)
+
+    def test_render_is_honest_estimate(self):
+        text = sv.render_marks(self.topics)
+        self.assertIn("minutes per mark", text)
+        self.assertIn("estimate", text)
+        self.assertIn("not the examiner's marking", text)
+
+    def test_cli_marks_json_and_bad_reserve(self):
+        import io
+        import json
+        old_stdin, old_stdout = sys.stdin, sys.stdout
+        try:
+            sys.stdin = io.StringIO(PAIR_NOTES)
+            sys.stdout = io.StringIO()
+            rc = sv.main(["marks", "-", "--json", "--total-marks",
+                          "50", "--minutes", "180",
+                          "--weak", "Marginal probability"])
+            data = json.loads(sys.stdout.getvalue())
+            sys.stdin = io.StringIO(PAIR_NOTES)
+            rc_bad = sv.main(["marks", "-", "--minutes", "30",
+                              "--reserve", "30"])
+        finally:
+            sys.stdin, sys.stdout = old_stdin, old_stdout
+        self.assertEqual(rc, 0)
+        self.assertEqual(data["minutes_per_mark"], 3.3)
+        self.assertEqual(rc_bad, 2)

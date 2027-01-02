@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.6.0 — marks and time planner
+
+- `study_viva.py marks notes.md --total-marks 50 --minutes 180`
+  does the exam arithmetic before the exam: minutes kept back for
+  reading and checking (`--reserve`, default 15), minutes per mark
+  on what is left, and how long an answer of each size should be
+  in minutes and words (`--wpm`, default 15). A five-mark answer
+  that takes twenty minutes has stolen fifteen from another
+  question, and the plan says so in plain words.
+- The same command splits one practice sitting
+  (`--practice-minutes`, default 60) across the parts by notes
+  size and known/weak status: weak parts get the most, known parts
+  a light touch, and the split always sums to the sitting length.
+  Marks come from `--known`/`--weak` or the saved `--marks` file.
+  Bad numbers (a reserve that eats the whole paper, zero marks)
+  are rejected with the reason. `--json` prints the plan.
+- Every number is labelled an estimate, not the examiner's marking
+  scheme. SKILL.md: do the marks arithmetic before practising.
+  Example: examples/marks-time-plan.md. Tests: 51.
+
 ## 0.5.0 — confusion-pair sheet
 
 - `study_viva.py pairs notes.md` finds the parts a student is

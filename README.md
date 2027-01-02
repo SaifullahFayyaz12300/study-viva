@@ -40,6 +40,11 @@ time, in the order your notes give.
   marginal, conditional probability) and neighbouring subtopics -
   weak pairs first, both key lines together, one blank line for
   the difference and an examiner follow-up for each pair
+- Marks and time planner: give it the paper (total marks, minutes)
+  and it works out minutes per mark after a reserve for reading and
+  checking, how long an answer of each size should be in minutes
+  and words, and how one practice sitting splits across your parts
+  - weak and bigger parts get more, known parts a light touch
 - One-page revision sheet at the end of a topic
 
 No model training, no API key, no network. The skill is rules and
@@ -61,6 +66,7 @@ python3 study_viva.py questions notes.md --shuffle
 python3 study_viva.py progress notes.md --weak "Bayes theorem" --save-marks marks.json
 python3 study_viva.py schedule notes.md --exam 2027-01-20 --marks marks.json
 python3 study_viva.py pairs notes.md --marks marks.json
+python3 study_viva.py marks notes.md --total-marks 50 --minutes 180 --marks marks.json
 ```
 
 Examples: [examples/](examples/) · MIT licence

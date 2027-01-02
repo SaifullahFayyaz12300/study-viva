@@ -118,6 +118,18 @@ breath without looking. If they cannot, both parts go back to weak.
 The helper does this with `study_viva.py pairs notes.md --marks
 marks.json`.
 
+Before exam practice, do the marks arithmetic with the student:
+total marks, minutes, a reserve kept back for reading and checking,
+then minutes per mark. Say how long an answer of each size gets, in
+minutes and roughly in words, and split one practice sitting across
+the parts - weak and bigger parts get more, known parts a light
+touch. If a five-mark answer is taking twenty minutes in practice,
+name the theft plainly: those minutes came from another question.
+The helper does this with
+`study_viva.py marks notes.md --total-marks 50 --minutes 180 --marks marks.json`.
+Label every number an estimate; if the paper states its own split,
+the paper wins.
+
 ## One-page revision
 
 When asked, or at the end of a topic, make a one-page revision sheet:

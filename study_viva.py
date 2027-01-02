@@ -15,7 +15,7 @@ import re
 import sys
 from dataclasses import dataclass, field
 
-__version__ = "0.5.0"
+__version__ = "0.6.0"
 
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
 NUMBERED_RE = re.compile(r"^(\d+(?:\.\d+)*)[.)]?\s+([A-Z][^\n]{2,80})$")
@@ -543,6 +543,143 @@ def render_pairs(topics, marks=(), limit=10):
     return "\n".join(lines) + "\n"
 
 
+# --- Marks and time planner ------------------------------------------
+# Students lose marks two ways in a written exam: spending twenty
+# minutes on a five-mark answer, and practising every topic equally
+# when some are weak and some are already known. This planner does
+# the arithmetic once, before the exam: minutes per mark after a
+# reserve for reading and checking, how long an answer of each size
+# should be, and how one practice sitting splits across topics -
+# bigger parts and weak parts get more, known parts get a light
+# touch. Every number is an estimate and is labelled one.
+STATUS_WEIGHT = {"weak": 1.5, "untested": 1.2, "known": 0.7}
+ANSWER_SIZES = (2, 5, 10, 15, 20, 25)
+
+
+def _allocate(total, weights):
+    """Split total whole units by weight, largest remainder first.
+
+    The parts always sum to total exactly; a plan that adds up to
+    63 minutes of a 60-minute sitting is a plan nobody can follow.
+    """
+    if total <= 0 or not weights:
+        return [0] * len(weights)
+    weight_sum = sum(weights) or 1
+    exact = [total * w / weight_sum for w in weights]
+    parts = [int(value) for value in exact]
+    leftover = total - sum(parts)
+    order = sorted(range(len(weights)),
+                   key=lambda i: (-(exact[i] - parts[i]), i))
+    for index in order[:leftover]:
+        parts[index] += 1
+    return parts
+
+
+def marks_plan(topics, marks=(), total_marks=50, minutes=180,
+               reserve_minutes=15, practice_minutes=60,
+               words_per_minute=15):
+    """Exam time per mark, answer lengths, and a practice split.
+
+    total_marks/minutes describe the paper; reserve_minutes is kept
+    back for reading the paper and checking at the end, because
+    answers written in the reserve are the ones with no ending.
+    Practice minutes split by notes size and known/weak status.
+    """
+    if total_marks <= 0:
+        raise ValueError("--total-marks must be above zero")
+    if minutes <= 0 or reserve_minutes < 0:
+        raise ValueError("--minutes must be above zero and "
+                         "--reserve cannot be negative")
+    if reserve_minutes >= minutes:
+        raise ValueError("--reserve must leave time to write: it is "
+                         "not smaller than --minutes")
+    if practice_minutes <= 0 or words_per_minute <= 0:
+        raise ValueError("--practice-minutes and --wpm must be "
+                         "above zero")
+    usable = minutes - reserve_minutes
+    per_mark = usable / total_marks
+    sizes = []
+    for size in ANSWER_SIZES:
+        if size > total_marks:
+            continue
+        answer_minutes = per_mark * size
+        sizes.append({
+            "marks": size,
+            "minutes": round(answer_minutes, 1),
+            "words": int(round(answer_minutes * words_per_minute)),
+        })
+    status, unmatched = apply_marks(topics, marks)
+    weights = [(topic.words + 30) * STATUS_WEIGHT[status[topic.title]]
+               for topic in topics]
+    practice = _allocate(practice_minutes, weights)
+    topic_rows = [{
+        "title": topic.title,
+        "status": status[topic.title],
+        "notes_words": topic.words,
+        "practice_minutes": practice[i],
+    } for i, topic in enumerate(topics)]
+    priority = sorted(topic_rows,
+                      key=lambda row: -row["practice_minutes"])
+    return {
+        "total_marks": total_marks,
+        "minutes": minutes,
+        "reserve_minutes": reserve_minutes,
+        "usable_minutes": usable,
+        "minutes_per_mark": round(per_mark, 2),
+        "words_per_minute": words_per_minute,
+        "answer_sizes": sizes,
+        "practice_minutes": practice_minutes,
+        "topics": topic_rows,
+        "practice_first": [row["title"] for row in priority
+                           if row["practice_minutes"] > 0][:3],
+        "unmatched": unmatched,
+    }
+
+
+def render_marks(topics, marks=(), **options):
+    lines = ["# Marks and time plan", ""]
+    if not topics:
+        lines.append("No topics found in the notes.")
+        return "\n".join(lines) + "\n"
+    plan = marks_plan(topics, marks, **options)
+    lines.append("Paper: %d marks in %d minutes. Keep %d minutes "
+                 "back for reading and checking, so %d minutes of "
+                 "writing: about %s minutes per mark."
+                 % (plan["total_marks"], plan["minutes"],
+                    plan["reserve_minutes"], plan["usable_minutes"],
+                    plan["minutes_per_mark"]))
+    lines += ["", "## How long each answer gets (estimate)", ""]
+    for size in plan["answer_sizes"]:
+        lines.append("- %d marks: about %s minutes, roughly %d words "
+                     "at %d words a minute"
+                     % (size["marks"], size["minutes"], size["words"],
+                        plan["words_per_minute"]))
+    lines += ["", "A five-mark answer that takes twenty minutes has "
+                  "stolen fifteen from another question. When the "
+                  "time for a question ends, leave a gap and move; "
+                  "come back only in the reserve."]
+    lines += ["", "## One %d-minute practice sitting, split by part"
+              % plan["practice_minutes"], ""]
+    for row in plan["topics"]:
+        lines.append("- %s (%s): %d minutes"
+                     % (row["title"], row["status"],
+                        row["practice_minutes"]))
+    if plan["practice_first"]:
+        lines += ["", "Practise first: %s. Weak and bigger parts get "
+                      "more of the sitting; known parts get a light "
+                      "touch so they stay known."
+                  % ", ".join(plan["practice_first"])]
+    if plan["unmatched"]:
+        lines += ["", "## Marks that matched no topic", "",
+                  "Check the spelling against the outline:"]
+        lines += ["- " + str(name) for name in plan["unmatched"]]
+    lines += ["", "These are planning estimates from your notes "
+                  "size and marks, not the examiner's marking "
+                  "scheme. If the paper states its own split, the "
+                  "paper wins."]
+    return "\n".join(lines) + "\n"
+
+
 def _parse_date(text, label):
     try:
         return datetime.date.fromisoformat(text)
@@ -558,7 +695,7 @@ def main(argv=None):
     parser.add_argument("command",
                         choices=["outline", "plan", "revision",
                                  "questions", "progress", "schedule",
-                                 "pairs"],
+                                 "pairs", "marks"],
                         help="what to make from the notes")
     parser.add_argument("file", nargs="?", default="-",
                         help="notes file (Markdown or text), - for stdin")
@@ -582,6 +719,22 @@ def main(argv=None):
                         help="schedule: exam date; revisits fit before it")
     parser.add_argument("--today", metavar="YYYY-MM-DD",
                         help="schedule: start date (default: today)")
+    parser.add_argument("--total-marks", type=int, default=50,
+                        metavar="N",
+                        help="marks: total marks of the paper")
+    parser.add_argument("--minutes", type=int, default=180,
+                        metavar="N",
+                        help="marks: length of the exam in minutes")
+    parser.add_argument("--reserve", type=int, default=15,
+                        metavar="N",
+                        help="marks: minutes kept back for reading "
+                             "and checking")
+    parser.add_argument("--practice-minutes", type=int, default=60,
+                        metavar="N",
+                        help="marks: length of one practice sitting")
+    parser.add_argument("--wpm", type=int, default=15, metavar="N",
+                        help="marks: your writing speed, words per "
+                             "minute")
     parser.add_argument("--limit", type=int, default=10, metavar="N",
                         help="pairs: most pairs to show, weakest "
                              "first (0 means all)")
@@ -598,7 +751,7 @@ def main(argv=None):
             text = handle.read()
 
     topics = parse_notes(text)
-    if args.command in ("progress", "schedule", "pairs"):
+    if args.command in ("progress", "schedule", "pairs", "marks"):
         marks = marks_from_file(args.marks) if args.marks else []
         marks += [(title, "known") for title in args.known]
         marks += [(title, "weak") for title in args.weak]
@@ -619,6 +772,22 @@ def main(argv=None):
             else:
                 print(render_schedule(topics, marks, today, exam),
                       end="")
+            return 0
+        if args.command == "marks":
+            options = {"total_marks": args.total_marks,
+                       "minutes": args.minutes,
+                       "reserve_minutes": args.reserve,
+                       "practice_minutes": args.practice_minutes,
+                       "words_per_minute": args.wpm}
+            try:
+                result = marks_plan(topics, marks, **options)
+            except ValueError as error:
+                print(str(error), file=sys.stderr)
+                return 2
+            if args.json:
+                print(json.dumps(result, indent=2))
+            else:
+                print(render_marks(topics, marks, **options), end="")
             return 0
         if args.command == "pairs":
             if args.json:
