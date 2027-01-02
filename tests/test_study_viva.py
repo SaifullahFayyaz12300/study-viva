@@ -329,3 +329,112 @@ class TestSchedule(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertEqual(data["exam"], "2027-01-20")
         self.assertEqual(bad, 2)
+
+
+PAIR_NOTES = """# Uncertainty
+
+We rarely know everything. Agents must act anyway.
+
+## Joint probability
+
+Both things together.
+
+## Marginal probability
+
+One thing alone, summed over the other.
+
+## Conditional probability
+
+One thing given another is known.
+
+# Bayes theorem
+
+Prior belief updated by evidence.
+"""
+
+
+class TestConfusionPairs(unittest.TestCase):
+    def setUp(self):
+        self.topics = sv.parse_notes(PAIR_NOTES)
+
+    def test_shared_title_word_makes_a_pair(self):
+        result = sv.confusion_pairs(self.topics)
+        names = [(p["first"], p["second"]) for p in result["pairs"]]
+        self.assertIn(("Joint probability", "Marginal probability"),
+                      names)
+        self.assertIn(("Joint probability",
+                       "Conditional probability"), names)
+        for pair in result["pairs"]:
+            self.assertIn("probability", pair["shared_words"])
+
+    def test_pair_found_two_ways_listed_once_with_both_reasons(self):
+        result = sv.confusion_pairs(self.topics)
+        matches = [p for p in result["pairs"]
+                   if p["first"] == "Joint probability"
+                   and p["second"] == "Marginal probability"]
+        self.assertEqual(len(matches), 1)
+        self.assertEqual(len(matches[0]["reasons"]), 2)
+
+    def test_weak_pairs_come_first(self):
+        marks = [("Marginal probability", "weak"),
+                 ("Joint probability", "known")]
+        result = sv.confusion_pairs(self.topics, marks)
+        first = result["pairs"][0]
+        self.assertIn("weak", (first["first_status"],
+                               first["second_status"]))
+        self.assertEqual(first["first"], "Marginal probability")
+
+    def test_key_lines_side_by_side_and_difference_blank(self):
+        text = sv.render_pairs(self.topics)
+        self.assertIn("Both things together.", text)
+        self.assertIn("One thing alone", text)
+        self.assertIn("The difference is:", text)
+        self.assertIn("Examiner follow-up", text)
+
+    def test_limit_and_total(self):
+        result = sv.confusion_pairs(self.topics, limit=1)
+        self.assertEqual(result["shown"], 1)
+        self.assertEqual(result["total_pairs"], 3)
+        self.assertIn("Showing 1 of 3",
+                      sv.render_pairs(self.topics, limit=1))
+        self.assertEqual(
+            sv.confusion_pairs(self.topics, limit=0)["shown"], 3)
+
+    def test_weak_without_neighbour_named(self):
+        marks = [("Bayes theorem", "weak")]
+        result = sv.confusion_pairs(self.topics, marks)
+        self.assertEqual(result["weak_without_pair"],
+                         ["Bayes theorem"])
+        self.assertIn("no close neighbour",
+                      sv.render_pairs(self.topics, marks))
+
+    def test_no_pairs_is_honest(self):
+        topics = sv.parse_notes("# Alpha\n\nOne thing.\n\n"
+                                "# Zebra\n\nAnother thing.\n")
+        result = sv.confusion_pairs(topics)
+        self.assertEqual(result["pairs"], [])
+        self.assertIn("No likely confusion pairs",
+                      sv.render_pairs(topics))
+
+    def test_unmatched_marks_named(self):
+        result = sv.confusion_pairs(
+            self.topics, [("No such topic", "weak")])
+        self.assertEqual(result["unmatched"], ["No such topic"])
+
+    def test_cli_pairs_json(self):
+        import io
+        import json
+        old_stdin, old_stdout = sys.stdin, sys.stdout
+        try:
+            sys.stdin = io.StringIO(PAIR_NOTES)
+            sys.stdout = io.StringIO()
+            rc = sv.main(["pairs", "-", "--json",
+                          "--weak", "Marginal probability",
+                          "--known", "Joint probability"])
+            data = json.loads(sys.stdout.getvalue())
+        finally:
+            sys.stdin, sys.stdout = old_stdin, old_stdout
+        self.assertEqual(rc, 0)
+        self.assertEqual(data["total_pairs"], 3)
+        self.assertEqual(data["pairs"][0]["first"],
+                         "Marginal probability")

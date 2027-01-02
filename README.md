@@ -35,6 +35,11 @@ time, in the order your notes give.
 - Spaced revisit schedule: weak parts return soon and often,
   known parts get a light touch, everything fits before the exam
   date with a final check the day before
+- Confusion-pair sheet: the parts students mix up, side by side.
+  Pairs come from your own notes - titles sharing a word (joint,
+  marginal, conditional probability) and neighbouring subtopics -
+  weak pairs first, both key lines together, one blank line for
+  the difference and an examiner follow-up for each pair
 - One-page revision sheet at the end of a topic
 
 No model training, no API key, no network. The skill is rules and
@@ -55,6 +60,7 @@ python3 study_viva.py revision notes.md
 python3 study_viva.py questions notes.md --shuffle
 python3 study_viva.py progress notes.md --weak "Bayes theorem" --save-marks marks.json
 python3 study_viva.py schedule notes.md --exam 2027-01-20 --marks marks.json
+python3 study_viva.py pairs notes.md --marks marks.json
 ```
 
 Examples: [examples/](examples/) · MIT licence

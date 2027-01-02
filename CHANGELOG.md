@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.5.0 — confusion-pair sheet
+
+- `study_viva.py pairs notes.md` finds the parts a student is
+  likely to mix up, from the notes themselves: titles sharing a
+  real word (joint / marginal / conditional probability) and
+  neighbouring subtopics under the same heading. A pair found both
+  ways is listed once with both reasons. Nothing is invented: if
+  no pair exists, it says so.
+- Weak pairs come first (marks from `--known`/`--weak` or the saved
+  `--marks` file), then untested, then known. Each pair shows both
+  key lines side by side, a blank "the difference is" line to say
+  out loud, and an examiner follow-up. A weak part with no close
+  neighbour is named too. `--limit N` caps the sheet, weakest
+  first; `--limit 0` shows all; `--json` prints the pairs.
+- SKILL.md: mixed-up parts go side by side until the difference
+  can be said in one breath. Example:
+  examples/confusion-pairs.md. Tests: 44.
+
 ## 0.4.0 — spaced revisit schedule
 
 - `study_viva.py schedule notes.md --exam 2027-01-20` turns the

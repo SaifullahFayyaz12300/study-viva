@@ -109,6 +109,15 @@ The helper does this with
 On each date the student says the part without looking first; a
 part that will not come out goes back to weak and returns tomorrow.
 
+When the student mixes two parts up, or before a viva, build the
+confusion-pair sheet: parts whose titles share a word (joint,
+marginal, conditional probability) and neighbouring subtopics are
+the pairs examiners follow up. Put both key lines side by side,
+weak pairs first, and make the student say the difference in one
+breath without looking. If they cannot, both parts go back to weak.
+The helper does this with `study_viva.py pairs notes.md --marks
+marks.json`.
+
 ## One-page revision
 
 When asked, or at the end of a topic, make a one-page revision sheet:

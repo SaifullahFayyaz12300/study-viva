@@ -15,7 +15,7 @@ import re
 import sys
 from dataclasses import dataclass, field
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"
 
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
 NUMBERED_RE = re.compile(r"^(\d+(?:\.\d+)*)[.)]?\s+([A-Z][^\n]{2,80})$")
@@ -395,6 +395,154 @@ def render_schedule(topics, marks, today, exam=None):
     return "\n".join(lines) + "\n"
 
 
+# Words too common in titles to mean two topics are neighbours.
+TITLE_STOPWORDS = {"the", "and", "with", "from", "into", "your",
+                   "what", "when", "part", "chapter", "lecture",
+                   "introduction", "overview", "basics", "basic"}
+
+
+def _title_words(title):
+    words = re.findall(r"[a-z][a-z\-]{3,}", title.lower())
+    return {w.rstrip("s") for w in words if w not in TITLE_STOPWORDS}
+
+
+def confusion_pairs(topics, marks=(), limit=10):
+    """Pairs of topics a student is likely to mix up, worst first.
+
+    Two honest signals from the notes themselves, nothing invented:
+    titles sharing a real word (joint / marginal / conditional
+    probability) and neighbouring subtopics under the same parent.
+    A pair found both ways keeps both reasons and is listed once.
+    Pairs touching a weak part come first, then untested, then
+    known, because the sheet exists to fix the mix-up that already
+    cost marks. Each pair carries both key lines side by side, so
+    the difference can be said in one breath.
+    """
+    status, unmatched = apply_marks(topics, marks)
+    found = {}  # (i, j) -> {"reasons": [...], "shared": [...]}
+
+    def note(i, j, reason, shared=()):
+        if i == j:
+            return
+        if i > j:
+            i, j = j, i
+        entry = found.setdefault((i, j), {"reasons": [], "shared": []})
+        if reason not in entry["reasons"]:
+            entry["reasons"].append(reason)
+        for word in shared:
+            if word not in entry["shared"]:
+                entry["shared"].append(word)
+
+    word_sets = [_title_words(t.title) for t in topics]
+    for i in range(len(topics)):
+        for j in range(i + 1, len(topics)):
+            shared = sorted(word_sets[i] & word_sets[j])
+            if shared:
+                note(i, j, "titles share a word", shared)
+
+    # Neighbouring subtopics: consecutive topics deeper than the top
+    # level, under the same parent heading.
+    if topics:
+        top = min(t.level for t in topics)
+        parent = None
+        previous_child = None
+        for index, topic in enumerate(topics):
+            if topic.level == top:
+                parent, previous_child = index, None
+            elif parent is not None:
+                if previous_child is not None:
+                    note(previous_child, index,
+                         "neighbouring subtopics in your notes")
+                previous_child = index
+
+    rank = {"weak": 0, "untested": 1, "known": 2}
+    pairs = []
+    for (i, j), entry in found.items():
+        first, second = topics[i], topics[j]
+        pairs.append({
+            "first": first.title,
+            "second": second.title,
+            "first_status": status[first.title],
+            "second_status": status[second.title],
+            "reasons": entry["reasons"],
+            "shared_words": entry["shared"],
+            "first_key_line": first.key_line,
+            "second_key_line": second.key_line,
+            "_order": (rank[status[first.title]]
+                       + rank[status[second.title]], i, j),
+        })
+    pairs.sort(key=lambda pair: pair["_order"])
+    total = len(pairs)
+    paired = set()
+    for pair in pairs:
+        paired.add(pair["first"])
+        paired.add(pair["second"])
+    if limit is not None and limit > 0:
+        pairs = pairs[:limit]
+    for pair in pairs:
+        del pair["_order"]
+    weak_unpaired = [t.title for t in topics
+                     if status[t.title] == "weak"
+                     and t.title not in paired]
+    return {
+        "pairs": pairs,
+        "total_pairs": total,
+        "shown": len(pairs),
+        "weak_without_pair": weak_unpaired,
+        "unmatched": unmatched,
+    }
+
+
+def render_pairs(topics, marks=(), limit=10):
+    lines = ["# Confusion pairs - say the difference", ""]
+    if not topics:
+        lines.append("No topics found in the notes.")
+        return "\n".join(lines) + "\n"
+    result = confusion_pairs(topics, marks, limit=limit)
+    if not result["pairs"]:
+        lines += ["No likely confusion pairs in these notes: no two",
+                  "titles share a word and no subtopics sit side by",
+                  "side. Practise each part on its own instead."]
+    else:
+        lines.append("Examiners follow the mix-up, not the definition.")
+        lines.append("For each pair, say both parts and the difference")
+        lines.append("in one breath, without looking. Weak pairs first.")
+        for number, pair in enumerate(result["pairs"], 1):
+            why = "; ".join(pair["reasons"])
+            if pair["shared_words"]:
+                why += " (%s)" % ", ".join(pair["shared_words"])
+            lines += ["", "## %d. %s  vs  %s" % (number, pair["first"],
+                                                 pair["second"]),
+                      "Why these two: %s. Status: %s / %s."
+                      % (why, pair["first_status"],
+                         pair["second_status"]), ""]
+            for title, key in ((pair["first"], pair["first_key_line"]),
+                               (pair["second"],
+                                pair["second_key_line"])):
+                lines.append("- %s: %s" % (title, key or
+                             "(no key line in your notes - add one)"))
+            lines += ["- The difference is: ",
+                      "- Examiner follow-up: a student says \"%s\" "
+                      "when they mean \"%s\". Correct them in one "
+                      "line." % (pair["first"], pair["second"])]
+        if result["total_pairs"] > result["shown"]:
+            lines += ["", "Showing %d of %d pairs, weakest first. "
+                      "Use --limit 0 for all of them."
+                      % (result["shown"], result["total_pairs"])]
+    if result["weak_without_pair"]:
+        lines += ["", "## Weak, with no close neighbour in the notes",
+                  ""]
+        lines += ["- %s: say what it is, then what it is not."
+                  % title for title in result["weak_without_pair"]]
+    if result["unmatched"]:
+        lines += ["", "## Marks that matched no topic", "",
+                  "Check the spelling against the outline:"]
+        lines += ["- " + str(name) for name in result["unmatched"]]
+    lines += ["", "If you cannot say the difference without looking,",
+              "both parts go back to weak. That is the honest mark."]
+    return "\n".join(lines) + "\n"
+
+
 def _parse_date(text, label):
     try:
         return datetime.date.fromisoformat(text)
@@ -409,7 +557,8 @@ def main(argv=None):
                     "one-page revision skeleton. Offline, no keys.")
     parser.add_argument("command",
                         choices=["outline", "plan", "revision",
-                                 "questions", "progress", "schedule"],
+                                 "questions", "progress", "schedule",
+                                 "pairs"],
                         help="what to make from the notes")
     parser.add_argument("file", nargs="?", default="-",
                         help="notes file (Markdown or text), - for stdin")
@@ -433,6 +582,9 @@ def main(argv=None):
                         help="schedule: exam date; revisits fit before it")
     parser.add_argument("--today", metavar="YYYY-MM-DD",
                         help="schedule: start date (default: today)")
+    parser.add_argument("--limit", type=int, default=10, metavar="N",
+                        help="pairs: most pairs to show, weakest "
+                             "first (0 means all)")
     parser.add_argument("--json", action="store_true",
                         help="print topics (or progress) as JSON instead")
     parser.add_argument("--version", action="version",
@@ -446,7 +598,7 @@ def main(argv=None):
             text = handle.read()
 
     topics = parse_notes(text)
-    if args.command in ("progress", "schedule"):
+    if args.command in ("progress", "schedule", "pairs"):
         marks = marks_from_file(args.marks) if args.marks else []
         marks += [(title, "known") for title in args.known]
         marks += [(title, "weak") for title in args.weak]
@@ -466,6 +618,15 @@ def main(argv=None):
                 print(json.dumps(result, indent=2))
             else:
                 print(render_schedule(topics, marks, today, exam),
+                      end="")
+            return 0
+        if args.command == "pairs":
+            if args.json:
+                print(json.dumps(
+                    confusion_pairs(topics, marks, limit=args.limit),
+                    indent=2))
+            else:
+                print(render_pairs(topics, marks, limit=args.limit),
                       end="")
             return 0
         if args.json:
