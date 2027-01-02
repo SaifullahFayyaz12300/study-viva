@@ -258,3 +258,74 @@ class TestProgress(unittest.TestCase):
             sys.stdin, sys.stdout = old_stdin, old_stdout
         self.assertEqual(rc, 0)
         self.assertEqual(data["next_part"], "Joint probability")
+
+
+
+class TestSchedule(unittest.TestCase):
+    def setUp(self):
+        import datetime
+        self.today = datetime.date(2027, 1, 2)
+        self.topics = sv.parse_notes(NOTES)
+        self.marks = [("Joint probability", "known"),
+                      ("Marginal probability", "weak")]
+
+    def plan_for(self, title, exam=None):
+        result = sv.revisit_plan(self.topics, self.marks,
+                                 self.today, exam)
+        return [e for e in result["plan"] if e["title"] == title][0]
+
+    def test_weak_returns_soon_and_often(self):
+        weak = self.plan_for("Marginal probability")
+        known = self.plan_for("Joint probability")
+        self.assertEqual(weak["dates"][0], "2027-01-02")
+        self.assertGreater(len(weak["dates"]), len(known["dates"]))
+        self.assertEqual(known["dates"][0], "2027-01-05")
+
+    def test_nothing_on_or_after_exam_and_final_check(self):
+        import datetime
+        exam = datetime.date(2027, 1, 9)
+        result = sv.revisit_plan(self.topics, self.marks,
+                                 self.today, exam)
+        for entry in result["plan"]:
+            self.assertTrue(all(day < "2027-01-09"
+                                for day in entry["dates"]))
+        weak = self.plan_for("Marginal probability", exam)
+        self.assertIn("2027-01-08", weak["dates"])
+
+    def test_exam_tomorrow_means_weak_today(self):
+        import datetime
+        weak = self.plan_for("Marginal probability",
+                             datetime.date(2027, 1, 3))
+        self.assertEqual(weak["dates"], ["2027-01-02"])
+
+    def test_exam_not_after_today_rejected(self):
+        with self.assertRaises(ValueError):
+            sv.revisit_plan(self.topics, self.marks,
+                            self.today, self.today)
+
+    def test_render_groups_by_date(self):
+        import datetime
+        text = sv.render_schedule(self.topics, self.marks, self.today,
+                                  datetime.date(2027, 1, 20))
+        self.assertIn("## 2027-01-02", text)
+        self.assertIn("Marginal probability (weak)", text)
+
+    def test_cli_schedule_json_and_bad_date(self):
+        import io
+        import json
+        old_stdin, old_stdout = sys.stdin, sys.stdout
+        try:
+            sys.stdin = io.StringIO(NOTES)
+            sys.stdout = io.StringIO()
+            rc = sv.main(["schedule", "-", "--json",
+                          "--today", "2027-01-02",
+                          "--exam", "2027-01-20",
+                          "--weak", "Joint probability"])
+            data = json.loads(sys.stdout.getvalue())
+            sys.stdin = io.StringIO(NOTES)
+            bad = sv.main(["schedule", "-", "--exam", "20 Jan"])
+        finally:
+            sys.stdin, sys.stdout = old_stdin, old_stdout
+        self.assertEqual(rc, 0)
+        self.assertEqual(data["exam"], "2027-01-20")
+        self.assertEqual(bad, 2)

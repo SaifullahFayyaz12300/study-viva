@@ -8,13 +8,14 @@ one-page revision skeleton you fill in with your own words.
 """
 
 import argparse
+import datetime
 import json
 import random
 import re
 import sys
 from dataclasses import dataclass, field
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
 NUMBERED_RE = re.compile(r"^(\d+(?:\.\d+)*)[.)]?\s+([A-Z][^\n]{2,80})$")
@@ -310,6 +311,97 @@ def save_marks(path, topics, marks):
     return kept
 
 
+# Days from today to revisit a part, by how well it is known. Weak
+# parts come back soon and often; known parts only need a light
+# touch so they stay known. The gaps grow because each successful
+# recall makes the next one easier to keep.
+REVISIT_OFFSETS = {
+    "weak": (0, 1, 3, 7, 14),
+    "untested": (0, 2, 5, 10),
+    "known": (3, 10),
+}
+
+
+def revisit_plan(topics, marks, today, exam=None):
+    """Spaced revisit dates for every part, up to the exam.
+
+    today and exam are datetime.date values. No revisit is planned
+    on or after the exam day. Weak and untested parts also get a
+    final check the day before the exam, because that is the last
+    chance to find a part that still will not come out. If the
+    exam is tomorrow, everything weak or untested is today.
+    """
+    if exam is not None and exam <= today:
+        raise ValueError("exam date must be after today")
+    status, unmatched = apply_marks(topics, marks)
+    plan = []
+    for topic in topics:
+        state = status[topic.title]
+        dates = [today + datetime.timedelta(days=offset)
+                 for offset in REVISIT_OFFSETS[state]]
+        if exam is not None:
+            dates = [day for day in dates if day < exam]
+            last_chance = exam - datetime.timedelta(days=1)
+            if state != "known" and last_chance not in dates:
+                dates.append(last_chance)
+            if not dates:
+                dates = [today]
+        plan.append({
+            "title": topic.title,
+            "status": state,
+            "dates": [day.isoformat() for day in sorted(set(dates))],
+        })
+    by_date = {}
+    for entry in plan:
+        for day in entry["dates"]:
+            by_date.setdefault(day, []).append(
+                {"title": entry["title"], "status": entry["status"]})
+    return {
+        "today": today.isoformat(),
+        "exam": exam.isoformat() if exam else None,
+        "plan": plan,
+        "by_date": [{"date": day, "parts": by_date[day]}
+                    for day in sorted(by_date)],
+        "unmatched": unmatched,
+    }
+
+
+def render_schedule(topics, marks, today, exam=None):
+    lines = ["# Revisit schedule", ""]
+    if not topics:
+        lines.append("No topics found in the notes.")
+        return "\n".join(lines) + "\n"
+    result = revisit_plan(topics, marks, today, exam)
+    if exam:
+        lines.append("Exam %s. Weak parts return soon and often, "
+                     "known parts get a light touch, and nothing is "
+                     "planned on the exam day itself."
+                     % result["exam"])
+    else:
+        lines.append("Weak parts return soon and often, known parts "
+                     "get a light touch. Give an exam date and the "
+                     "plan fits inside it.")
+    for day in result["by_date"]:
+        lines += ["", "## %s" % day["date"], ""]
+        for part in day["parts"]:
+            lines.append("- %s (%s)" % (part["title"], part["status"]))
+    if result["unmatched"]:
+        lines += ["", "## Marks that matched no topic", "",
+                  "Check the spelling against the outline:"]
+        lines += ["- " + str(name) for name in result["unmatched"]]
+    lines += ["", "On each date, say the part without looking first. "
+                  "If it will not come out, mark it weak again and "
+                  "it returns tomorrow."]
+    return "\n".join(lines) + "\n"
+
+
+def _parse_date(text, label):
+    try:
+        return datetime.date.fromisoformat(text)
+    except (TypeError, ValueError):
+        raise ValueError("%s must be a date like 2027-01-20" % label)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(
         prog="study-viva",
@@ -317,7 +409,7 @@ def main(argv=None):
                     "one-page revision skeleton. Offline, no keys.")
     parser.add_argument("command",
                         choices=["outline", "plan", "revision",
-                                 "questions", "progress"],
+                                 "questions", "progress", "schedule"],
                         help="what to make from the notes")
     parser.add_argument("file", nargs="?", default="-",
                         help="notes file (Markdown or text), - for stdin")
@@ -337,6 +429,10 @@ def main(argv=None):
                         help="progress: saved marks file to load first")
     parser.add_argument("--save-marks", metavar="FILE",
                         help="progress: save marks to this file")
+    parser.add_argument("--exam", metavar="YYYY-MM-DD",
+                        help="schedule: exam date; revisits fit before it")
+    parser.add_argument("--today", metavar="YYYY-MM-DD",
+                        help="schedule: start date (default: today)")
     parser.add_argument("--json", action="store_true",
                         help="print topics (or progress) as JSON instead")
     parser.add_argument("--version", action="version",
@@ -350,12 +446,28 @@ def main(argv=None):
             text = handle.read()
 
     topics = parse_notes(text)
-    if args.command == "progress":
+    if args.command in ("progress", "schedule"):
         marks = marks_from_file(args.marks) if args.marks else []
         marks += [(title, "known") for title in args.known]
         marks += [(title, "weak") for title in args.weak]
         if args.save_marks:
             save_marks(args.save_marks, topics, marks)
+        if args.command == "schedule":
+            try:
+                today = (_parse_date(args.today, "--today")
+                         if args.today else datetime.date.today())
+                exam = (_parse_date(args.exam, "--exam")
+                        if args.exam else None)
+                result = revisit_plan(topics, marks, today, exam)
+            except ValueError as error:
+                print(str(error), file=sys.stderr)
+                return 2
+            if args.json:
+                print(json.dumps(result, indent=2))
+            else:
+                print(render_schedule(topics, marks, today, exam),
+                      end="")
+            return 0
         if args.json:
             print(json.dumps(progress_report(topics, marks), indent=2))
         else:

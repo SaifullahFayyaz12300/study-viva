@@ -100,6 +100,15 @@ that adds no marks. The helper keeps the marks in a file:
 `study_viva.py progress notes.md --weak "..." --save-marks marks.json`,
 then `--marks marks.json` next time.
 
+When there is an exam or viva date, turn the marks into revisit
+dates: weak parts return soon and often on growing gaps, untested
+parts next, known parts only a light touch, nothing on the exam
+day, and a final check of weak and untested parts the day before.
+The helper does this with
+`study_viva.py schedule notes.md --exam YYYY-MM-DD --marks marks.json`.
+On each date the student says the part without looking first; a
+part that will not come out goes back to weak and returns tomorrow.
+
 ## One-page revision
 
 When asked, or at the end of a topic, make a one-page revision sheet:

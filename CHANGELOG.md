@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.4.0 — spaced revisit schedule
+
+- `study_viva.py schedule notes.md --exam 2027-01-20` turns the
+  known/weak marks into revisit dates: weak parts return today,
+  tomorrow, then on growing gaps; untested parts a little slower;
+  known parts only a light touch. Nothing is planned on or after
+  the exam day, weak and untested parts get a final check the day
+  before, and an exam tomorrow means everything weak is today.
+  Marks come from `--known`/`--weak` or the saved `--marks` file.
+  `--today` sets the start date; `--json` prints the plan.
+- SKILL.md: with an exam date, plan revisits instead of rereading.
+- Example: examples/revisit-schedule.md. Tests: 35.
+
 ## 0.3.0 — progress tracker
 
 - `study_viva.py progress notes.md --known "..." --weak "..."`
